@@ -1,3 +1,4 @@
+import { examVocabulary } from './data/exam-vocabulary.js';
 // Curated Chinese → English vocabulary for narrative reading. Multi-character
 // entries reduce accidental substitutions inside unrelated Chinese words.
 export const dictionary = [
@@ -39,3 +40,31 @@ export const localProvider={id:'local-zh-en',name:'内置词典 · 中文 → �
 export const providers=new Map([[localProvider.id,localProvider]]);
 // Extension contract: registerProvider({ id, name, sourceLanguage, targetLanguage, async getDictionary() => [{source,target,meaning}] }).
 export function registerProvider(provider){if(!provider?.id||typeof provider.getDictionary!=='function')throw new TypeError('Invalid dictionary provider');providers.set(provider.id,provider)}
+
+
+const seedBySource = new Map(dictionary.map(entry => [entry.source, entry]));
+const examEntries = examVocabulary.map(([source, target, mask, pinyin, alternatives]) => {
+  const seed = seedBySource.get(source);
+  return { mask, entry: { source, target, pinyin, wholeWord: true,
+    meaning: seed?.meaning ?? (alternatives.length ? '其他词典释义：' + alternatives.join('；') : source)
+  }};
+});
+const allEntries = new Map([...examEntries.map(({entry}) => [entry.source, entry]), ...seedBySource]);
+
+export const vocabularyRanges = [
+  { id: localProvider.id, name: '故事基础', label: 'STARTER', description: '保留原版内置词，适合轻松读故事。', entries: dictionary },
+  { id: 'cet4', name: '大学英语四级', label: 'CET-4', description: '先练四级相关的常见名词。', bit: 1 },
+  { id: 'cet6', name: '大学英语六级', label: 'CET-6', description: '面向六级的名词练习，部分词与四级重叠。', bit: 2 },
+  { id: 'ielts', name: '雅思', label: 'IELTS', description: '用故事遇见雅思相关词汇。', bit: 4 },
+  { id: 'toefl', name: '托福', label: 'TOEFL', description: '用故事遇见托福相关词汇。', bit: 8 },
+];
+for (const range of vocabularyRanges) {
+  range.entries ??= examEntries.filter(({mask}) => mask & range.bit).map(({entry}) => entry);
+  range.wordCount = new Set(range.entries.map(entry => entry.target)).size;
+  if (range.bit) registerProvider({ id: range.id, name: range.name, sourceLanguage: 'zh',
+    targetLanguage: 'en', async getDictionary() { return range.entries; } });
+}
+export const normalizeRange = id =>
+  vocabularyRanges.some(range => range.id === id) ? id : localProvider.id;
+export const getRange = id => vocabularyRanges.find(range => range.id === normalizeRange(id));
+export const getEntry = source => allEntries.get(source);

@@ -1,0 +1,20 @@
+LingoPlay · 派生词汇范围
+
+用途：中文故事中的基础词汇替换。四级、六级、雅思、托福均为参考范围，
+不是出题机构发布的官方完整词表。相同英文词可以属于多个范围。
+
+英文考试标签、词频、首个名词释义交叉检查：skywind3000/ECDICT
+来源：https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a
+输入 CSV SHA-256: d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc
+ECDICT 项目公布的 MIT 许可证见 ECDICT-LICENSE.txt；
+派生文件不收录 ECDICT 的完整中文或英文释义、例句或音频。
+
+中英配对、拼音与补充释义：CC-CEDICT 编辑者与贡献者，MDBG 发布。
+基于 CEDICT，Copyright (C) 1997, 1998 Paul Andrew Denisowski。
+上游：https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+归档：https://github.com/liamsaliba/cc-cedict-stardict/blob/99cabc3c8d7f9f65e4fe815a123d328bed2607b6/data/cedict_ts.u8
+输入 SHA-256: a429f52b5f411b8922a7a772da3096e10f1a0f167132b7e410618b72a48e0390
+派生数据文件 exam-vocabulary.js 按 CC BY-SA 4.0 发布：
+https://creativecommons.org/licenses/by-sa/4.0/
+改动包括简体多字词筛选、两个来源首义比对、专名和多候选过滤、添加范围标记、
+保留部分补充释义并转为 JS 数据格式。此许可说明仅针对词汇数据。

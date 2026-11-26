@@ -9,3 +9,9 @@
 分区：`dist/providers.js` 管理词典与 `registerProvider` 接口；`engine.js` 纯函数最长词优先、一次扫描替换；`store.js` 数据校验及持久化；`app.js` 界面；样式独立。未来词典提供方实现 `{id,name,sourceLanguage,targetLanguage,async getDictionary()}`，注册后自动出现在词典选项中。词条格式 `{source,target,meaning}`。
 
 `dist/` 是静态站点发布目录；`server.mjs` 为只监听127.0.0.1的本地预览。`.openai/hosting.json` 由主 agent 管理。
+
+## 词汇范围
+
+导航栏、导入页和阅读页都可以进入「词汇范围」。故事基础保留原内置词库；四级、六级、雅思、托福使用社区词典筛选后的参考词汇（偏常用名词，并非官方全量词表）。范围选定后即时生效并保存在本机，原文、收藏、已掌握词、替换强度都不受切换影响。同一英文词可属于多个标签。现代浏览器通过中文分词边界避免在其他词的中间替换考试词；不支持分词时，新词范围保守地不替换，原版词库不受影响。
+
+词汇无需联网加载。来源、许可、版本和处理规则见 [派生词库说明](dist/data/vocabulary-sources.txt)。站点依然不做上下文翻译。重建数据需 Python 3，在项目根目录用 `python scripts/build-vocabulary.py ECDICT_CSV CC_CEDICT_TXT`（输入版本及校验值见说明）。运行测试：`npm test`。如需使用 4174 端口，PowerShell 运行 `$env:PORT=4174; npm start`。
