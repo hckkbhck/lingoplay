@@ -1,15 +1,8 @@
+import {headingLabel, cleanSection} from './chapters.js';
+export {headingLabel} from './chapters.js';
+
 const PAGE_LENGTH = 1100;
 const MIN_BREAK = Math.floor(PAGE_LENGTH * .6);
-
-export function headingLabel(line) {
-  const value = line.trim();
-  if (!value || value.length > 100) return '';
-  const markdown = value.match(/^#{1,6}\s+(.+?)\s*#*$/);
-  if (markdown) return markdown[1].trim();
-  if (/^第[零〇一二三四五六七八九十百千万两廿卅\d０-９]+[卷部章回节篇集]/u.test(value) && !/[。！？]$/u.test(value)) return value;
-  if (/^(?:(?:chapter|part|book)\s+(?:\d+|[ivxlcdm]+)\b|序章|楔子|尾声|后记|序言|番外(?:篇|[一二三四五六七八九十\d]+)?)(?:$|[\s：:、.．—－-])/i.test(value)) return value;
-  return '';
-}
 
 export function lineHeadings(text) {
   const markers = [];
@@ -33,11 +26,12 @@ function pageEnd(text, start, limit) {
 }
 
 export function newBook(title, format) {
-  return {title, format, pages:[], toc:[], charCount:0};
+  return {title, format, readerLayout:2, pages:[], toc:[], charCount:0};
 }
 
 // A chapter begins on a fresh logical page. Page numbers survive screen resizing.
 export function appendSection(book, text, markers = [], fallback = '正文') {
+  ({text, markers} = cleanSection(text,markers));
   if (!text.trim()) return;
   const starts = [];
   for (const mark of markers) {
@@ -79,6 +73,10 @@ export function pageWindow(convert, schedule, cancel) {
   }
   return {
     stop,
+    get(index) {
+      if (!cache.has(index)) cache.set(index,convert(index));
+      return cache.get(index);
+    },
     show(index, count) {
       stop();
       const end = Math.min(count - 1, index + 4);

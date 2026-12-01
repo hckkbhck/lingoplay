@@ -40,3 +40,26 @@ test('plain file import handles BOMs, GBK text, markdown headings and empty file
   await assert.rejects(importBook(file('broken.epub','bad')),/文件结构/);
 });
 
+
+test('front contents are removed while the real preface, body and chapter boundaries survive',()=>{
+  const body='序章\n她翻开了旧书。\n第一章 入城\n朋友，欢迎。\n第二章 归航\n海边的风。';
+  const raw='目 录\n序章 …… 1\n第一章 入城 …… 3\n第二章 归航 …… 8\n'+body;
+  const b=plainBook('长篇',raw);
+  assert.equal(b.pages.join(''),body);
+  assert.deepEqual(b.toc.map(x=>x.title),['序章','第一章 入城','第二章 归航']);
+  const names=plainBook('诗集','目录\n雨夜\n晴天\n雨夜\n他轻声说。\n晴天\n清晨。');
+  assert.deepEqual(names.toc.map(x=>x.title),['雨夜','晴天']);
+  assert.equal(plainBook('目录页','目录\n').pages.length,0);
+  const prose='序言\n我在目录里读到了这个名字。\n第一章 入城\n这是第一段正文。';
+  assert.equal(plainBook('故事',prose).pages.join(''),prose);
+});
+
+test('legacy cached book removes contents pages and maps the prior bookmark to the same text',async()=>{
+  const {upgradePages}=await import('../dist/chapters.js');
+  const pages=['目录\n','第一章 风\n','第二章 雨\n','第一章 风\n风来了。\n','第二章 雨\n下雨了。'];
+  const result=upgradePages(pages,pages.map((p,page)=>({title:p.split('\n')[0],page})));
+  assert.deepEqual(result.pages,pages.slice(3));
+  assert.deepEqual(result.pageMap,[0,0,0,0,1]);
+  assert.deepEqual(result.toc,[{title:'第一章 风',page:0},{title:'第二章 雨',page:1}]);
+  assert.equal(upgradePages(result.pages,result.toc),null);
+});

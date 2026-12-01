@@ -33,7 +33,7 @@ function htmlBody(text) {
 const omit = new Set(['script','style','head','title','template','iframe','object','embed','svg','math','noscript','nav','link','rt','rp']);
 const blocks = new Set(['p','div','section','article','header','footer','li','blockquote','pre','tr','dt','dd','h1','h2','h3','h4','h5','h6']);
 
-function extractBody(root, anchors = new Map()) {
+function extractBody(root, anchors = new Map(), contentsIds = new Set()) {
   const parts = [], headings = [], targets = [];
   let length = 0;
   function add(value) {
@@ -56,8 +56,11 @@ function extractBody(root, anchors = new Map()) {
     }
     const tag = node.localName?.toLowerCase();
     if (omit.has(tag) || node.hasAttribute?.('hidden') || node.getAttribute?.('aria-hidden') === 'true') return;
-    if (blocks.has(tag)) newline();
+    const kind=node.getAttribute?.('epub:type') || node.getAttributeNS?.('http://www.idpf.org/2007/ops','type') || '';
+    if (kind.split(/\s+/).includes('toc') || node.getAttribute?.('role')==='doc-toc') return;
     const id = node.getAttribute?.('id') || node.getAttribute?.('name');
+    if (contentsIds.has(id) && /^(section|div|ol|ul|article)$/.test(tag)) return;
+    if (blocks.has(tag)) newline();
     if (id && anchors.has(id)) targets.push({offset:length, title:anchors.get(id)});
     if (/^h[1-6]$/.test(tag)) {
       const title = clean(node.textContent);
@@ -69,6 +72,15 @@ function extractBody(root, anchors = new Map()) {
   }
   visit(root);
   return {text:parts.join(''), headings, targets};
+}
+
+function linkedContents(root) {
+  const links=Array.from(root.querySelectorAll('a[href]'));
+  if (links.length<2) return false;
+  const content=root.cloneNode(true);
+  for (const node of content.querySelectorAll('a,nav,script,style,head,title')) node.remove();
+  const residue=content.textContent.replace(/(?:目录|目次|table of contents|contents)/gi,'').replace(/[\s\d.·…．、-]+/g,'');
+  return residue.length===0;
 }
 
 function localTarget(base, ref) {
@@ -114,36 +126,77 @@ async function epubBook(archive, title) {
       link(ncx.path, first(point,'content')?.getAttribute('src'), clean(first(point,'navLabel')?.textContent));
     }
   }
+  const contentsRefs = elements(first(doc,'guide'),'reference')
+    .filter(ref=>(ref.getAttribute('type') || '').toLowerCase()==='toc')
+    .map(ref=>localTarget(packagePath,ref.getAttribute('href'))).filter(Boolean);
   const items = elements(spine, 'itemref');
   for (const ref of items) {
     const item = manifest.get(ref.getAttribute('idref'));
     if (!item || !['application/xhtml+xml','text/html'].includes(item.type)) continue;
+    const refs = contentsRefs.filter(ref=>ref.path===item.path);
+    const anchors = toc.get(item.path);
+    if (refs.some(ref=>!ref.id) && ![...(anchors?.keys() || [])].some(Boolean)) continue;
     const bytes = await archive.read(item.path);
     const root = item.type === 'text/html' ? htmlBody(decode(bytes)) : first(xml(bytes), 'body');
     if (!root) continue;
-    const anchors = toc.get(item.path);
-    const {text, headings, targets} = extractBody(root, anchors);
+    const contentsCandidate=!book.pages.length || refs.length || /(?:toc|contents|目录)/i.test(item.path) ||
+      /^(?:目\s*录|Contents|Table of Contents)$/i.test(clean(root.querySelector('h1,h2,h3')?.textContent));
+    if (contentsCandidate && linkedContents(root)) continue;
+    const {text, headings, targets} = extractBody(root, anchors, new Set(refs.map(ref=>ref.id)));
     const title = anchors?.get('') || headings[0]?.title || '第 ' + (book.toc.length + 1) + ' 节';
     if (anchors?.has('') && (!targets.length || text.slice(0,targets[0].offset).trim())) targets.unshift({offset:0,title});
-    appendSection(book, text, targets.length ? targets : headings, title);
+    const markers=targets.length ? targets : headings.length ? headings : lineHeadings(text);
+    appendSection(book, text, markers, title);
   }
   return book;
 }
 
 async function wordBook(archive, title) {
   const doc = xml(await archive.read('word/document.xml'));
+  const styles=new Map();
+  if (archive.has('word/styles.xml')) {
+    for (const style of elements(xml(await archive.read('word/styles.xml')),'style')) {
+      const id=style.getAttribute('w:styleId');
+      const name=first(style,'name')?.getAttribute('w:val') || id;
+      const level=Number(first(style,'outlineLvl')?.getAttribute('w:val') ?? 9);
+      styles.set(id,{name,heading:level>=0 && level<9});
+    }
+  }
   const lines = [], headings = [];
   let offset = 0;
+  let fieldDepth = 0, tocDepth = 0;
   for (const p of elements(doc,'p')) {
+    const style = first(p,'pStyle')?.getAttribute('w:val') || '';
+    const namedStyle=styles.get(style);
+    const name=namedStyle?.name || style;
+    let inToc = tocDepth > 0 || /^(?:toc|目录)\s*(?:[1-9]|heading|标题)?$/i.test(name);
+    for (let node=p.parentElement; node && !inToc; node=node.parentElement) {
+      if (node.localName==='sdt') inToc=/table of contents|目录/i.test(first(first(node,'sdtPr'),'docPartGallery')?.getAttribute('w:val') || '');
+    }
     const parts = [];
     for (const node of p.getElementsByTagName('*')) {
+      if (node.localName==='fldChar') {
+        const type=node.getAttribute('w:fldCharType');
+        if (type==='begin') fieldDepth++;
+        if (type==='end') {
+          if (fieldDepth===tocDepth) tocDepth=0;
+          fieldDepth=Math.max(0,fieldDepth-1);
+        }
+      }
+      if ((node.localName==='instrText' && /^\s*TOC\b/i.test(node.textContent)) ||
+          (node.localName==='fldSimple' && /^\s*TOC\b/i.test(node.getAttribute('w:instr') || ''))) {
+        inToc=true;
+        if (node.localName==='instrText') tocDepth=fieldDepth;
+      }
       if (node.localName === 't') parts.push(node.textContent);
       else if (node.localName === 'tab') parts.push('\t');
       else if (node.localName === 'br' || node.localName === 'cr') parts.push('\n');
     }
+    if (inToc) continue;
     const line = parts.join('');
-    const style = first(p,'pStyle')?.getAttribute('w:val') || '';
-    const label = /^(heading|标题)\s*[1-9]$/i.test(style) || first(p,'outlineLvl') ? clean(line) : headingLabel(line);
+    const level=Number(first(p,'outlineLvl')?.getAttribute('w:val') ?? 9);
+    const heading=/^(heading|标题)\s*[1-9]$/i.test(name) || namedStyle?.heading || (level>=0 && level<9);
+    const label = heading ? clean(line) : headingLabel(line);
     if (label) headings.push({offset, title:label});
     lines.push(line);
     offset += line.length + 1;

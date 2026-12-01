@@ -1,3 +1,5 @@
+import {upgradePages} from './chapters.js';
+
 let connection;
 function database() {
   if (!connection) connection = new Promise((resolve, reject) => {
@@ -64,6 +66,33 @@ export function removeFile(id) {
   return transaction(['books','pages'],'readwrite',tx => {
     tx.objectStore('books').delete(id);
     tx.objectStore('pages').delete(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]));
+  });
+}
+
+// Only upgrade a legacy book when it is opened. Content, TOC and the translated
+// bookmark change together, including when a second tab opens the same book.
+export function upgradeFile(id) {
+  return transaction(['books','pages'],'readwrite',(tx, done)=>{
+    const books=tx.objectStore('books'), pages=tx.objectStore('pages');
+    books.get(id).onsuccess=event=>{
+      const meta=event.target.result;
+      if (!meta || meta.readerLayout===2) { done(meta); return; }
+      const keys=IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]);
+      pages.getAll(keys).onsuccess=event=>{
+        const result=upgradePages(event.target.result,meta.toc);
+        if (result) {
+          pages.delete(keys);
+          result.pages.forEach((text,i)=>pages.put(text,[id,i]));
+          meta.toc=result.toc;
+          meta.pageCount=result.pages.length;
+          meta.page=Math.min(result.pageMap[meta.page] ?? 0,meta.pageCount-1);
+          meta.charCount=result.pages.reduce((sum,text)=>sum+text.length,0);
+        }
+        meta.readerLayout=2;
+        books.put(meta);
+        done(meta);
+      };
+    };
   });
 }
 

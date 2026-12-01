@@ -3,7 +3,11 @@ import {tokenize} from './engine.js';
 import {load,save} from './store.js';
 import {acceptedFiles, importBook} from './book-import.js';
 import {plainBook, pageWindow} from './book-pages.js';
-import {listFiles, saveFile, readFilePage, updateFile, removeFile} from './file-shelf.js';
+import {listFiles, saveFile, readFilePage, updateFile, removeFile, upgradeFile} from './file-shelf.js';
+import {continuousReader} from './scroll-reader.js';
+import {headingLabel} from './chapters.js';
+const upgrading=new WeakMap();
+let flow, gestures, repaintReader, landOnTurn=false;
 let files = [], importing = false, importMessage = '';
 const sessionPages = new Map();
 const layouts = new WeakMap();
@@ -24,6 +28,9 @@ function el(tag,className,text){const e=document.createElement(tag);if(className
 }
 function current(){return allBooks().find(book=>book.id===state.active)}
 function stopReading() {
+  flow?.stop(); flow=null;
+  gestures?.abort(); gestures=null;
+  repaintReader=null;
   readingWindow?.stop();
   drawVersion++;
 }
@@ -45,7 +52,7 @@ function remember(book, changes) {
   } else if (!book.format) persist();
 }
 function newId() {return globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random()}
-function render(){stopReading();sync();main.replaceChildren();if(!storageOk)main.append(el('div','storage-warning','当前设备无法保存修改，请先复制保留原文。'));if(page==='home')home();else if(page==='reader')reader();else if(page==='library')library();else if(page==='saved')saved();else if(page==='vocabulary')vocabulary();else progress()}
+function render(){stopReading();document.body?.classList.toggle('novel-reading',page==='reader' && state.immersive && Boolean(current()));sync();main.replaceChildren();if(!storageOk)main.append(el('div','storage-warning','当前设备无法保存修改，请先复制保留原文。'));if(page==='home')home();else if(page==='reader')reader();else if(page==='library')library();else if(page==='saved')saved();else if(page==='vocabulary')vocabulary();else progress()}
 function home(){const hero=el('section','hero reader-hero');hero.innerHTML='<div class="hero-copy"><span class="pill">YOUR STORY. A NEW WAY TO READ.</span><h1>追着故事走，<br>把新语言<em>读进生活。</em></h1><p>放进你喜欢的中文小说，让一点英语自然融入。<br>故事继续，学习也在悄悄发生。</p></div><div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="planet">Aa</div><span class="art-label">Once upon a time...</span><span class="art-label bottom">✦ Read. Discover. Remember.</span></div>';main.append(hero);const c=el('section','composer'),top=el('div','composer-top');top.append(el('h2','','导入书籍或粘贴故事'));const file=el('input');
   file.type='file'; file.accept=acceptedFiles; file.hidden=true;
   const choose=button(importing?'正在导入…':'导入书籍文件',()=>file.click(),'secondary import-book');
@@ -53,7 +60,7 @@ function home(){const hero=el('section','hero reader-hero');hero.innerHTML='<div
   top.append(choose,file);
   const title=el('input');title.type='text';title.placeholder='给这段故事起个名字（选填）';title.maxLength=100;title.setAttribute('aria-label','故事标题');title.value=draft.title;title.oninput=()=>{draft.title=title.value};const text=el('textarea');text.placeholder='粘贴喜欢的中文小说、故事或文章……';text.maxLength=100000;text.setAttribute('aria-label','故事原文');text.value=draft.text;text.oninput=()=>{draft.text=text.value};const hint=el('p','import-hint','支持 TXT、EPUB、Markdown、HTML 和 DOCX，每个文件最大 32 MB。书籍和阅读进度保存在此浏览器。');
   const message=el('p','import-message',importMessage); message.setAttribute('role','status');
-  c.append(top,hint,message,title,text);const actions=el('div','composer-actions');actions.append(button('词汇范围：'+getRange(state.rangeId).name,()=>navigate('vocabulary'),'secondary'),button('先读一段示例',()=>{title.value=draft.title='月光图书馆';text.value=draft.text=example},'text-button'),button('生成我的混合阅读 →',()=>{const t=text.value;if(!t.trim()){toast('先粘贴一段故事，或试试示例');text.focus();return}if(allBooks().length>=30){toast('书库最多保存 30 篇，请先移除不需要的故事');return}const book={id:newId(),addedAt:Date.now(),page:0,title:title.value.trim()||'未命名故事',text:t};state.books.unshift(book);state.active=book.id;draft.title='';draft.text='';persist();original=false;navigate('reader')}));c.append(actions);main.append(c);file.onchange=async()=>{
+  c.append(top,hint,message,title,text);const actions=el('div','composer-actions');actions.append(button('词汇范围：'+getRange(state.rangeId).name,()=>navigate('vocabulary'),'secondary'),button('先读一段示例',()=>{title.value=draft.title='月光图书馆';text.value=draft.text=example},'text-button'),button('生成我的混合阅读 →',()=>{const t=text.value;if(!t.trim()){toast('先粘贴一段故事，或试试示例');text.focus();return}if(allBooks().length>=30){toast('书库最多保存 30 篇，请先移除不需要的故事');return}const book={id:newId(),addedAt:Date.now(),page:0,title:title.value.trim()||'未命名故事',text:t};if (!layout(book).pageCount) {toast('这段文字只有目录，请添加正文。');return}state.books.unshift(book);state.active=book.id;draft.title='';draft.text='';persist();original=false;navigate('reader')}));c.append(actions);main.append(c);file.onchange=async()=>{
     const item=file.files[0];
     if (!item || importing) return;
     importing=true;
@@ -82,116 +89,217 @@ function home(){const hero=el('section','hero reader-hero');hero.innerHTML='<div
       if (page==='home') render();
     }
   };main.append(el('p','provider-note',`✧ 当前范围：${getRange(state.rangeId).name}。按词典局部替换，并非全文翻译；范围和替换强度可分别调整。`));if(current())main.append(button('继续阅读：'+current().title,()=>navigate('reader'),'secondary'))}
+
+function chapterAt(toc,index) {
+  return toc.findLast(item=>item.page<=index) || {page:0,title:'正文'};
+}
+
+function readerWindow(book, data) {
+  const scope=getRange(state.rangeId), density=state.density, mastered=[...state.mastered], plain=original;
+  const key=JSON.stringify([book.id,plain,scope.id,density,mastered]);
+  if (key===windowKey) return readingWindow;
+  readingWindow?.stop();
+  function convert(text,index) {
+    const chapter=chapterAt(data.toc,index);
+    if (chapter.page===index) {
+      const line=text.match(/^\s*?([^\r\n]+)(?:\r\n|[\r\n]|$)/);
+      if (line && (headingLabel(line[1]) || line[1].trim())===chapter.title) text=text.slice(line[0].length);
+    }
+    return plain ? {text} : tokenize(text,scope.entries,density,mastered);
+  }
+  const schedule=fn=>globalThis.requestIdleCallback ? requestIdleCallback(fn,{timeout:250}) : setTimeout(fn,16);
+  const cancel=handle=>globalThis.cancelIdleCallback ? cancelIdleCallback(handle) : clearTimeout(handle);
+  readingWindow=pageWindow(index=>{
+    const pages=data.pages || sessionPages.get(book.id);
+    if (pages) return convert(pages[index],index);
+    return readFilePage(book.id,index).then(text=>convert(text,index)).catch(error=>({error:error.message}));
+  },schedule,cancel);
+  windowKey=key;
+  return readingWindow;
+}
+
+function renderWords(body,value) {
+  if (value.text!==undefined) {body.textContent=value.text; return;}
+  for (const token of value.tokens) {
+    if (token.type==='text') body.append(document.createTextNode(token.text));
+    else {
+      const word=button(token.text,()=>openWord(token),'word');
+      word.setAttribute('aria-label',token.text+'，查看词义');
+      body.append(word);
+    }
+  }
+}
+function drawText(){repaintReader?.()}
+
 function reader() {
-  const book = current();
-  if (!book) { main.append(empty('还没有正在阅读的故事','导入喜欢的书籍，或从示例开始。')); return; }
-  const {toc,pageCount} = layout(book);
-  const index = bookPage(book);
-  main.append(button('← 返回书库',()=>navigate('library'),'text-button view-back'));
-  if (sessionPages.has(book.id)) main.append(el('p','storage-warning','浏览器未能缓存这本书，仅可在当前页面阅读。'));
-  const tools = el('div','reader-tools');
-  const range = el('input');
-  range.type='range'; range.min=0; range.max=100; range.step=10; range.value=state.density;
+  const book=current();
+  if (!book) {main.append(empty('还没有正在阅读的故事','导入喜欢的书籍，或从示例开始。'));return;}
+  if (book.format && !book.readerLayout && !sessionPages.has(book.id)) {
+    main.append(el('p','reader-status','正在整理已缓存的章节和阅读位置…'));
+    if (!upgrading.has(book)) {
+      const ready=upgradeFile(book.id).then(meta=>Object.assign(book,meta || {readerLayout:2}))
+        .catch(()=>{book.readerLayout=1; toast('本次使用原有目录，稍后重新打开可再试。')});
+      upgrading.set(book,ready);
+    }
+    const version=drawVersion;
+    upgrading.get(book).then(()=>{if (version===drawVersion) render()});
+    return;
+  }
+  const data=layout(book), {toc,pageCount}=data;
+  if (!pageCount) {
+    main.append(button('返回书库',()=>navigate('library'),'secondary'),el('p','reader-status','只找到了目录，请导入含有正文的版本。'));
+    return;
+  }
+  const immersive=state.immersive, scrolling=immersive && state.turnMode==='scroll';
+  const bar=el('div','novel-bar'), title=el('div','novel-title'), running=el('span','running-chapter');
+  const settings=el(immersive?'details':'div',immersive?'novel-options':'reader-settings');
+  const tools=el('div','reader-tools');
+  const viewport=el('div','reading-viewport'), sheet=el('article','reader-page');
+  const list=el('div',scrolling?'reading-flow':'paged-content');
+  const status=el('div','reader-status'), position=el('span','page-position');
+  const select=el('select');
+  const end=el('div','page-navigation');
+  const previous=button('上一页',()=>turn(bookPage(book)-1),'secondary');
+  const next=button('下一页',()=>turn(bookPage(book)+1),'secondary');
+  const finish=button(book.completed?'已读完 ✓':'读完这一篇 ✓',()=>{
+    if (!book.completed) {remember(book,{completed:true});state.reads++;persist();render();}
+  },'text-button finish-book');
+  finish.disabled=book.completed;
+  function turn(index) {
+    if (index===bookPage(book) || index<0 || index>=pageCount) return;
+    remember(book,{page:index}); landOnTurn=true; render();
+  }
+  function changeMode(pref) {
+    Object.assign(state,pref); persist(); landOnTurn=true; render();
+  }
+  title.append(el('strong','',book.title),running);
+  if (immersive) {
+    bar.append(button('退出阅读器',()=>changeMode({immersive:false}),'reader-action'),title);
+    const modes=el('div','mode-switch');
+    modes.setAttribute('role','group'); modes.setAttribute('aria-label','阅读方式');
+    for (const [mode,name] of [['paged','翻页'],['scroll','上下滚动']]) {
+      const pick=button(name,()=>{if (mode!==state.turnMode) changeMode({turnMode:mode})},'reader-action');
+      pick.setAttribute('aria-pressed',String(state.turnMode===mode));
+      modes.append(pick);
+    }
+    settings.append(el('summary','','目录与设置'));
+    bar.append(modes,settings);
+  } else {
+    bar.append(button('← 返回书库',()=>navigate('library'),'text-button'),
+      button('进入独立阅读器',()=>changeMode({immersive:true}),'secondary'));
+  }
+  main.append(bar);
+  if (sessionPages.has(book.id)) tools.append(el('p','storage-warning','此书仅可在当前页面阅读。'));
+  const range=el('input'), label=el('label'), output=el('span','',state.density+'%');
+  range.type='range';range.min=0;range.max=100;range.step=10;range.value=state.density;
   range.setAttribute('aria-label','词汇替换强度');
-  const label=el('label'), output=el('span','',state.density+'%');
   label.append(document.createTextNode('替换强度 '),range,output);
   range.oninput=()=>{state.density=Number(range.value);output.textContent=state.density+'%';drawText()};
   range.onchange=persist;
   tools.append(button('词汇范围：'+getRange(state.rangeId).name+' →',()=>navigate('vocabulary'),'secondary'),
     label,button(original?'阅读混合文本':'查看原文',()=>{original=!original;render()},'secondary'));
-  main.append(tools);
-  const sheet=el('article','reader-page'), chapter=toc.findLast(item=>item.page<=index);
   const chapterLabel=el('label','chapter-picker');
-  chapterLabel.append(el('span','','目录'));
-  const select=el('select');
+  chapterLabel.append(el('span','','目录'),select);
   select.setAttribute('aria-label','章节目录');
   for (const item of toc) {
     const opt=el('option','',item.title+' · 第 '+(item.page+1)+' 页');
-    opt.value=String(item.page);
-    select.append(opt);
+    opt.value=String(item.page);select.append(opt);
   }
-  select.value=String(chapter?.page ?? 0);
   select.onchange=()=>turn(Number(select.value));
-  chapterLabel.append(select);
-  sheet.append(el('h1','',book.title),chapterLabel,el('div','reader-status'),el('div','reader-text'));
-  function turn(next) {
-    if (next<0 || next>=pageCount || next===index) return;
-    remember(book,{page:next});
-    render();
-    document.querySelector('.reader-page')?.scrollIntoView?.({block:'start'});
-  }
-  const end=el('div','page-navigation');
-  const previous=button('上一页',()=>turn(index-1),'secondary');
-  previous.disabled=index===0;
-  const next=button('下一页',()=>turn(index+1),'secondary');
-  next.disabled=index===pageCount-1;
-  const position=el('span','page-position','第 '+(index+1)+' / '+pageCount+' 页');
-  position.setAttribute('aria-live','polite');
+  if (immersive) {tools.prepend(chapterLabel); tools.append(status); settings.append(tools);}
+  else {settings.append(tools);main.append(settings);sheet.append(el('h1','',book.title),chapterLabel,status);}
+  position.setAttribute('aria-live',scrolling?'off':'polite');
   end.append(previous,position,next);
-  sheet.append(end);
-  if (index===pageCount-1) {
-    const finish=button(book.completed?'已读完 ✓':'读完这一篇 ✓',()=>{
-      if (book.completed) return;
-      remember(book,{completed:true});
-      state.reads++;persist();toast('已记下一篇阅读');render();
-    },'text-button finish-book');
-    finish.disabled=book.completed;
-    sheet.append(finish);
+  sheet.append(list);
+  viewport.append(sheet);
+  if (immersive) {
+    viewport.tabIndex=0;
+    viewport.setAttribute('aria-label','阅读正文');
+    const foot=el('div','novel-foot'); foot.append(end,finish); main.append(viewport,foot);
+  } else {sheet.append(end,finish); main.append(viewport);}
+  const summaries=new Map();
+  function update(index) {
+    const chapter=chapterAt(toc,index);
+    running.textContent=chapter.title;
+    select.value=String(chapter.page);
+    position.textContent='第 '+(index+1)+' / '+pageCount+' 页';
+    previous.disabled=index===0; next.disabled=index===pageCount-1; finish.hidden=index!==pageCount-1;
+    status.textContent=summaries.get(index) || '正在读取本页…';
   }
-  main.append(sheet);
-  drawText();
-}
-
-function drawText() {
-  const book=current(), body=document.querySelector('.reader-text'), status=document.querySelector('.reader-status');
-  if (!book || !body) return;
-  const revision=++drawVersion;
-  const scope=getRange(state.rangeId), density=state.density, mastered=[...state.mastered], showOriginal=original;
-  const key=JSON.stringify([book.id,showOriginal,scope.id,density,mastered]);
-  const data=layout(book), index=bookPage(book);
-  if (key!==windowKey) {
-    readingWindow?.stop();
-    const convert=text=>showOriginal ? {text} : tokenize(text,scope.entries,density,mastered);
-    const schedule=fn=>globalThis.requestIdleCallback ? requestIdleCallback(fn,{timeout:250}) : setTimeout(fn,16);
-    const cancel=handle=>globalThis.cancelIdleCallback ? cancelIdleCallback(handle) : clearTimeout(handle);
-    readingWindow=pageWindow(i=>{
-      const localPages=data.pages || sessionPages.get(book.id);
-      if (localPages) return convert(localPages[i]);
-      return readFilePage(book.id,i).then(convert).catch(error=>({error:error.message}));
-    },schedule,cancel);
-    windowKey=key;
-  }
-  const result=readingWindow.show(index,showOriginal ? index+1 : data.pageCount);
-  function paint(value) {
-    if (revision!==drawVersion) return;
-    body.replaceChildren();
-    if (value.error) {
-      status.textContent=value.error;
-      windowKey='';
-      body.append(button('重试读取',drawText,'secondary'));
+  function repaint() {
+    const offset=flow?.offset() || 0;
+    flow?.stop();flow=null;
+    const revision=++drawVersion, index=bookPage(book);
+    summaries.clear();
+    const cache=readerWindow(book,data);
+    function warm(i) {return cache.show(i,original ? i+1 : pageCount);}
+    const first=warm(index);
+    update(index);list.replaceChildren();
+    function makePiece(i) {
+      const value=i===index?first:cache.get(i);
+      function build(result) {
+        const piece=el('section','reading-piece');
+        piece.dataset.index=String(i);
+        if (i===pageCount-1) piece.className+=' final-piece';
+        const chapter=chapterAt(toc,i), opening=chapter.page===i;
+        if (opening) piece.append(el('h2','chapter-opening',chapter.title));
+        else if (!scrolling) piece.append(el('div','chapter-continuation',chapter.title));
+        const body=el('div','reader-text'); piece.append(body);
+        if (result.error) {
+          summaries.set(i,result.error);
+          body.append(button('重试读取',()=>{windowKey='';drawText()},'secondary'));
+        } else {
+          renderWords(body,result);
+          summaries.set(i,original?'原文模式':getRange(state.rangeId).name+' · 本页匹配 '+result.matched+' 处，实际替换 '+result.replaced+' 处'+(!result.matched?' · 本页没有命中当前范围。':''));
+        }
+        return piece;
+      }
+      return value instanceof Promise ? value.then(build) : build(value);
+    }
+    const land=landOnTurn; landOnTurn=false;
+    if (scrolling) {
+      flow=continuousReader({viewport,list,start:index,count:pageCount,makePage:i=>
+        Promise.resolve(makePiece(i)).then(piece=>{if (revision===drawVersion && i===bookPage(book)) update(i);return piece}),
+        offset:land?0:offset,onActive:i=>{remember(book,{page:i});warm(i);update(i)}});
       return;
     }
-    if (showOriginal) {
-      status.textContent='原文模式';
-      body.textContent=value.text;
-      return;
+    function display(piece) {
+      if (revision!==drawVersion) return;
+      list.append(piece);update(index);
+      if (land) {
+        const line=piece.querySelector?.('.chapter-opening') || piece.querySelector?.('.reader-text');
+        if (line) requestAnimationFrame(()=>{
+          if (revision!==drawVersion) return;
+          line.tabIndex=-1; line.focus({preventScroll:true});
+          line.scrollIntoView({block:'start',behavior:'instant'});
+        });
+      }
     }
-    status.textContent=scope.name+' · 本页匹配 '+value.matched+' 处，实际替换 '+value.replaced+' 处';
-    if (!value.matched) status.textContent+=' · 本页没有命中当前范围，可切换词汇范围。';
-    else if (!value.replaced) status.textContent+=' · 当前强度和已掌握词设置下，未产生替换。';
-    const nodes=value.tokens.map(token=>{
-      if (token.type==='text') return document.createTextNode(token.text);
-      const word=button(token.text,()=>openWord(token),'word');
-      word.setAttribute('aria-label',token.text+'，查看词义');
-      return word;
-    });
-    body.append(...nodes);
+    const piece=makePiece(index);
+    if (piece instanceof Promise) piece.then(display);else display(piece);
   }
-  if (result instanceof Promise) {
-    body.replaceChildren();
-    status.textContent='正在读取本页…';
-    result.then(paint);
-  } else paint(result);
+  repaintReader=repaint; repaint();
+  if (immersive && !scrolling) {
+    gestures=new AbortController();
+    const options={signal:gestures.signal};
+    window.addEventListener('keydown',event=>{
+      if (dialog.open || event.altKey || event.ctrlKey || event.metaKey ||
+        event.target.closest?.('input,select,textarea,summary,button')) return;
+      if (event.key==='ArrowRight' || event.key==='ArrowLeft') {
+        event.preventDefault();turn(bookPage(book)+(event.key==='ArrowRight'?1:-1));
+      }
+    },options);
+    let touch;
+    viewport.addEventListener('touchstart',event=>{touch=event.touches.length===1?event.touches[0]:null},{...options,passive:true});
+    viewport.addEventListener('touchend',event=>{
+      const last=event.changedTouches[0];
+      if (!touch || !last || window.getSelection()?.toString()) return;
+      const dx=last.clientX-touch.clientX,dy=last.clientY-touch.clientY;
+      touch=null;
+      if (Math.abs(dx)>65 && Math.abs(dx)>Math.abs(dy)*1.5) turn(bookPage(book)+(dx<0?1:-1));
+    },{...options,passive:true});
+    viewport.addEventListener('touchcancel',()=>{touch=null},options);
+  }
 }
 function openWord(t){selected=t;wordBody();if(!dialog.open)dialog.showModal()}function wordBody(){const body=document.querySelector('#word-body');body.replaceChildren(el('h2','word-target',selected.text),el('p','word-original','原词：'+selected.source),el('p','context','释义：'+selected.meaning),el('p','quiet','词典替换展示基本词义；句子语法与完整翻译未做调整。'));if(selected.pinyin)body.append(el('p','quiet','原词拼音：'+selected.pinyin));const actions=el('div','word-actions');actions.append(button(state.saved.includes(selected.source)?'✓ 已收藏 · 取消':'＋ 收藏到词汇口袋',()=>{toggle('saved',selected.source);wordBody()}),button(state.mastered.includes(selected.source)?'重新学习这个词':'我掌握了 ✓',()=>{toggle('mastered',selected.source);wordBody();if(page==='reader')drawText()},'secondary'));body.append(actions)}document.querySelector('#close-word').onclick=()=>{dialog.close();if(page!=='reader')render()};dialog.addEventListener('close',()=>{if(page!=='reader')render()});function toggle(key,value){if(state[key].includes(value))state[key]=state[key].filter(x=>x!==value);else state[key].push(value);persist()}
 function library() {
