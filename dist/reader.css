@@ -10,3 +10,19 @@
 .range-card button{margin-top:5px}
 .range-card button:focus-visible{outline:2px solid #386036;outline-offset:3px}
 @media(max-width:760px){.sidebar nav{flex-wrap:wrap;justify-content:flex-start}}
+.import-book{font-size:14px;white-space:nowrap;color:var(--forest)}
+.composer .import-hint,.composer .import-message{font-size:13px}
+.import-message:empty{display:none}
+.composer .import-message{color:#704d26}
+.chapter-picker{display:flex;align-items:center;gap:.8rem;max-width:100%;padding:.85rem 0;margin-bottom:.8rem;border-block:1px solid var(--line);color:var(--forest);font-size:.9rem}
+.chapter-picker span{flex:none;font-weight:650}
+.chapter-picker select{color:inherit;background:#fffefa;border:1px solid #d9dfd4;border-radius:6px;padding:.5rem;max-width:100%;min-width:0;font:inherit}
+.page-navigation{display:flex;align-items:center;justify-content:space-between;gap:.5rem;border-top:1px solid var(--line);margin-top:2rem;padding-top:1.25rem}
+.page-position{font-size:.88rem;font-variant-numeric:tabular-nums;color:#546754}
+.reader-page h1,.book-item h3{overflow-wrap:anywhere}
+.reader-page{scroll-margin-top:1rem}
+.reader-page .reader-status{color:#536650;font-size:.82rem}
+.page-navigation button,.reader-tools .secondary,.reader-tools label,.finish-book{font-size:.875rem}
+button:disabled{cursor:default;opacity:.5}
+.finish-book{display:block;margin:1rem 0 0 auto}
+@media(max-width:420px){.composer-top{align-items:flex-start}.composer h2{font-size:1.1rem}.reader-tools{gap:.65rem}.page-navigation .secondary{padding:.65rem .75rem}}
