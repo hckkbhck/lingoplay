@@ -1,6 +1,6 @@
 import {vocabularyRanges,getRange,getEntry} from './providers.js';
 import {tokenize} from './engine.js';
-import {load,save} from './store.js';
+import {createTabStore} from './store.js';
 import {acceptedFiles, importBook} from './book-import.js';
 import {plainBook, pageWindow} from './book-pages.js';
 import {listFiles, saveFile, readFilePage, updateFile, removeFile, upgradeFile} from './file-shelf.js';
@@ -13,7 +13,7 @@ let files = [], importing = false, importMessage = '';
 const sessionPages = new Map();
 const layouts = new WeakMap();
 let windowKey = '', readingWindow, drawVersion = 0;
-const state=load(),main=document.querySelector('#main'),dialog=document.querySelector('#word-dialog');let page=routeFromHash(window.location?.hash),original=false,vocabularyBack='home',selected=null,storageOk=true;
+const {state,persist:saveFromTab}=createTabStore(),main=document.querySelector('#main'),dialog=document.querySelector('#word-dialog');let page=routeFromHash(window.location?.hash),original=false,vocabularyBack='home',selected=null,storageOk=true;
 const wideReader=window.matchMedia?.(DESKTOP_READER);
 let deskWord=null,wordTrigger=null;
 function routeHash(){if(window.location?.hash!=='#'+page)window.history?.replaceState?.(null,'','#'+page);}
@@ -27,7 +27,7 @@ const example=`夜晚，城市渐渐安静下来。月光穿过窗户，落在�
 她翻开书，听见森林里的风，听见大海边的小船轻轻摇晃。远处的星星，像一盏盏温柔的灯。
 
 早晨的阳光洒进房间。她知道，新的冒险才刚刚开始。`;
-function el(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e}function button(text,fn,cls='primary'){const b=el('button',cls,text);b.onclick=fn;return b}function toast(text){const e=document.querySelector('#toast');e.textContent=text;e.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.classList.remove('show'),2600)}function persist(){storageOk=save(state);if(!storageOk)toast('浏览器存储不可用或已满，本次修改暂存于当前页面');sync()}function sync(){document.querySelector('#saved-count').textContent=state.saved.length;document.querySelectorAll('[data-page]').forEach(b=>{const active=b.dataset.page===(page==='reader'?'home':page);b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')})}function navigate(p){if(p==='vocabulary'&&page!=='vocabulary')vocabularyBack=page;if(dialog.open)dialog.close();selected=null;wordTrigger=null;page=p;routeHash();render();window.scrollTo(0,0)}document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelector('.brand').onclick=e=>{e.preventDefault();navigate('home')};function heading(t,p){const h=el('div','section-heading'),d=el('div');d.append(el('h2','',t),el('p','',p));h.append(d);return h}function empty(t,p){const e=el('section','empty');e.append(el('h2','',t),el('p','',p),button('去导入故事 →',()=>navigate('home')));return e}function allBooks() {
+function el(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e}function button(text,fn,cls='primary'){const b=el('button',cls,text);b.onclick=fn;return b}function toast(text){const e=document.querySelector('#toast');e.textContent=text;e.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.classList.remove('show'),2600)}function persist(){storageOk=saveFromTab();if(!storageOk)toast('浏览器存储不可用或已满，本次修改暂存于当前页面');sync()}function sync(){document.querySelector('#saved-count').textContent=state.saved.length;document.querySelectorAll('[data-page]').forEach(b=>{const active=b.dataset.page===(page==='reader'?'home':page);b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')})}function navigate(p){if(p==='vocabulary'&&page!=='vocabulary')vocabularyBack=page;if(dialog.open)dialog.close();selected=null;wordTrigger=null;page=p;routeHash();render();window.scrollTo(0,0)}document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelector('.brand').onclick=e=>{e.preventDefault();navigate('home')};function heading(t,p){const h=el('div','section-heading'),d=el('div');d.append(el('h2','',t),el('p','',p));h.append(d);return h}function empty(t,p){const e=el('section','empty');e.append(el('h2','',t),el('p','',p),button('去导入故事 →',()=>navigate('home')));return e}function allBooks() {
   return [...state.books,...files].sort((a,b)=>(b.addedAt || 0)-(a.addedAt || 0));
 }
 function current(){return allBooks().find(book=>book.id===state.active)}
