@@ -11,6 +11,7 @@ const upgrading=new WeakMap();
 let flow, gestures, repaintReader, landOnTurn=false;
 let files = [], importing = false, importMessage = '';
 const sessionPages = new Map();
+let sessionActive = null;
 const layouts = new WeakMap();
 let windowKey = '', readingWindow, drawVersion = 0;
 const {state,persist:saveFromTab}=createTabStore(),main=document.querySelector('#main'),dialog=document.querySelector('#word-dialog');let page=routeFromHash(window.location?.hash),original=false,vocabularyBack='home',selected=null,storageOk=true;
@@ -30,7 +31,12 @@ const example=`夜晚，城市渐渐安静下来。月光穿过窗户，落在�
 function el(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e}function button(text,fn,cls='primary'){const b=el('button',cls,text);b.onclick=fn;return b}function toast(text){const e=document.querySelector('#toast');e.textContent=text;e.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.classList.remove('show'),2600)}function persist(){storageOk=saveFromTab();if(!storageOk)toast('浏览器存储不可用或已满，本次修改暂存于当前页面');sync()}function sync(){document.querySelector('#saved-count').textContent=state.saved.length;document.querySelectorAll('[data-page]').forEach(b=>{const active=b.dataset.page===(page==='reader'?'home':page);b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')})}function navigate(p){if(p==='vocabulary'&&page!=='vocabulary')vocabularyBack=page;if(dialog.open)dialog.close();selected=null;wordTrigger=null;page=p;routeHash();render();window.scrollTo(0,0)}document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelector('.brand').onclick=e=>{e.preventDefault();navigate('home')};function heading(t,p){const h=el('div','section-heading'),d=el('div');d.append(el('h2','',t),el('p','',p));h.append(d);return h}function empty(t,p){const e=el('section','empty');e.append(el('h2','',t),el('p','',p),button('去导入故事 →',()=>navigate('home')));return e}function allBooks() {
   return [...state.books,...files].sort((a,b)=>(b.addedAt || 0)-(a.addedAt || 0));
 }
-function current(){return allBooks().find(book=>book.id===state.active)}
+function current(){return allBooks().find(book=>book.id===(sessionActive ?? state.active))}
+function activateBook(book) {
+  const temporary=sessionPages.has(book.id);
+  sessionActive=temporary ? book.id : null;
+  if (!temporary) { state.active=book.id; persist(); }
+}
 function stopReading() {
   flow?.stop(); flow=null;
   gestures?.abort(); gestures=null;
@@ -64,7 +70,7 @@ function home(){const book=current();const lead=el('section','mobile-lead');lead
   top.append(choose,file);
   const title=el('input');title.type='text';title.placeholder='给这段故事起个名字（选填）';title.maxLength=100;title.setAttribute('aria-label','故事标题');title.value=draft.title;title.oninput=()=>{draft.title=title.value};const text=el('textarea');text.placeholder='粘贴喜欢的中文小说、故事或文章……';text.maxLength=100000;text.setAttribute('aria-label','故事原文');text.value=draft.text;text.oninput=()=>{draft.text=text.value};const hint=el('p','import-hint','支持 TXT、EPUB、Markdown、HTML 和 DOCX，每个文件最大 32 MB。书籍和阅读进度保存在此浏览器。');
   const message=el('p','import-message',importMessage); message.setAttribute('role','status');
-  c.append(top,hint,message,title,text);const actions=el('div','composer-actions');actions.append(button('词汇范围：'+getRange(state.rangeId).name,()=>navigate('vocabulary'),'secondary'),button('先读一段示例',()=>{title.value=draft.title='月光图书馆';text.value=draft.text=example},'text-button'),button('生成我的混合阅读 →',()=>{const t=text.value;if(!t.trim()){toast('先粘贴一段故事，或试试示例');text.focus();return}if(allBooks().length>=30){toast('书库最多保存 30 篇，请先移除不需要的故事');return}const book={id:newId(),addedAt:Date.now(),page:0,title:title.value.trim()||'未命名故事',text:t};if (!layout(book).pageCount) {toast('这段文字只有目录，请添加正文。');return}state.books.unshift(book);state.active=book.id;draft.title='';draft.text='';persist();original=false;navigate('reader')}));c.append(actions);main.append(c);file.onchange=async()=>{
+  c.append(top,hint,message,title,text);const actions=el('div','composer-actions');actions.append(button('词汇范围：'+getRange(state.rangeId).name,()=>navigate('vocabulary'),'secondary'),button('先读一段示例',()=>{title.value=draft.title='月光图书馆';text.value=draft.text=example},'text-button'),button('生成我的混合阅读 →',()=>{const t=text.value;if(!t.trim()){toast('先粘贴一段故事，或试试示例');text.focus();return}if(allBooks().length>=30){toast('书库最多保存 30 篇，请先移除不需要的故事');return}const book={id:newId(),addedAt:Date.now(),page:0,title:title.value.trim()||'未命名故事',text:t};if (!layout(book).pageCount) {toast('这段文字只有目录，请添加正文。');return}state.books.unshift(book);draft.title='';draft.text='';activateBook(book);original=false;navigate('reader')}));c.append(actions);main.append(c);file.onchange=async()=>{
     const item=file.files[0];
     if (!item || importing) return;
     importing=true;
@@ -79,8 +85,7 @@ function home(){const book=current();const lead=el('section','mobile-lead');lead
       try { await saveFile(book,pages); }
       catch { sessionPages.set(book.id,pages); }
       files.unshift(book);
-      state.active=book.id;
-      persist();
+      activateBook(book);
       original=false;
       importMessage='';
       if (page==='home') navigate('reader'); else render();
@@ -365,7 +370,7 @@ function library() {
     meta.append(el('h3','',book.title),el('p','',info));
     const actions=el('div','book-actions');
     actions.append(button(book.page?'继续阅读':'开始阅读 →',()=>{
-      state.active=book.id;persist();original=false;navigate('reader');
+      activateBook(book);original=false;navigate('reader');
     },'text-button'),button('移除',async()=>{
       if (!confirm('从本机书库移除「'+book.title+'」？')) return;
       if (book.format) {
@@ -374,6 +379,7 @@ function library() {
         sessionPages.delete(book.id);
         files=files.filter(item=>item.id!==book.id);
       } else state.books=state.books.filter(item=>item.id!==book.id);
+      if (sessionActive===book.id) sessionActive=null;
       if (state.active===book.id) state.active=null;
       persist();render();
     },'text-button'));
