@@ -49,7 +49,7 @@ test('front contents are removed while the real preface, body and chapter bounda
   assert.deepEqual(b.toc.map(x=>x.title),['序章','第一章 入城','第二章 归航']);
   const names=plainBook('诗集','目录\n雨夜\n晴天\n雨夜\n他轻声说。\n晴天\n清晨。');
   assert.deepEqual(names.toc.map(x=>x.title),['雨夜','晴天']);
-  assert.equal(plainBook('目录页','目录\n').pages.length,0);
+  assert.equal(plainBook('独立标题','目录\n').pages.join(''),'目录\n');
   const prose='序言\n我在目录里读到了这个名字。\n第一章 入城\n这是第一段正文。';
   assert.equal(plainBook('故事',prose).pages.join(''),prose);
 });
@@ -62,4 +62,31 @@ test('legacy cached book removes contents pages and maps the prior bookmark to t
   assert.deepEqual(result.pageMap,[0,0,0,0,1]);
   assert.deepEqual(result.toc,[{title:'第一章 风',page:0},{title:'第二章 雨',page:1}]);
   assert.equal(upgradePages(result.pages,result.toc),null);
+});
+
+test('ambiguous contents markers preserve every line in fresh imports and legacy caches',async()=>{
+  const {upgradePages}=await import('../dist/chapters.js');
+  const preface='自序\n甲。\n\n目录\n收下旧纸\n把它交还邻居\n我转身出了门。\n\n';
+  const chapter='第一章 起身\n就这样出发了。';
+  const text=preface+chapter;
+  for (const ext of ['txt','md']) {
+    const book=await importBook(new File([text],'测试.'+ext));
+    assert.equal(book.pages.join(''),text);
+    assert.ok(book.toc.some(item=>item.title==='第一章 起身'));
+  }
+  const pages=[preface,chapter];
+  const toc=[{title:'目录',page:0},{title:'第一章 起身',page:1}];
+  assert.equal(upgradePages(pages,toc),null);
+  const misleading='目录\n返乡\n旧桥\n返乡\n这是完整正文。';
+  assert.equal(plainBook('重复开头',misleading).pages.join(''),misleading);
+});
+
+test('printed contents stop before the first unnumbered line, including short prose',()=>{
+  const body='返乡\r\n抬头看见远山\r\n\r\n第一章 起身\r\n有风。\r\n第二章 回家\r\n下雨了。';
+  const printed='目录\r\n第一章 起身 …… 3\r\n第二章 回家 …… 8\r\n';
+  assert.equal(plainBook('有题头',printed+body).pages.join(''),body);
+  const noHeader=printed.slice('目录\r\n'.length);
+  assert.equal(plainBook('无题头',noHeader+body).pages.join(''),body);
+  const noBody=printed.trimEnd();
+  assert.equal(plainBook('无正文证据',noBody).pages.join(''),noBody);
 });

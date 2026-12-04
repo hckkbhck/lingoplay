@@ -19,47 +19,57 @@ export function headingLabel(line) {
   return '';
 }
 
-// Prefer an actual repeated chapter opening or printed page leaders. A lone
-// mention of 目录 and short ordinary prose are insufficient to discard text.
+// Remove a contents block only when its rows have printed page numbers
+// or the same sequence of titles occurs again in the body.
 export function frontContents(text) {
   const rows=text.matchAll(/[^\r\n]+/g);
-  let header=false, start=-1, last, entries=0, printed=0, scanned=0;
+  const candidates=[];
   const titles=new Map();
+  let start=-1, header=false, scanned=0, printed=0, printedEnd=-1;
   for (const match of rows) {
-    const raw=match[0], title=label(raw);
+    const raw=match[0], title=label(raw), offset=match.index;
     if (!title) continue;
-    const offset=match.index;
-    const name=title.length<=120 ? key(title) : '';
-    if (indexTitle.test(title) && !header && scanned<30) {
-      start=offset; header=true; titles.clear(); entries=printed=0; last=null; continue;
-    }
     const dots=title.length<=120 && leader.test(raw);
-    const heading=Boolean(headingLabel(raw));
     if (start<0) {
       if (++scanned>30) return null;
-      if (!dots && !heading) continue;
+      if (indexTitle.test(title)) {start=offset; header=true; continue;}
+      if (!dots) continue;
       start=offset;
     }
-    if (titles.has(name) && (header || entries>=2)) return {start,end:offset,titles};
-    const listLike=title.length<=100 && (dots || heading ||
-      (header && !/[。！？!?；;，,]/.test(title) && title.length<=55));
-    if (listLike) {
-      titles.set(name,true); entries++;
-      if (dots) printed++;
-      last={offset,heading,dots};
+
+    // A run of printed entries is evidence only for that run, not for
+    // any unnumbered lines that happen to follow it.
+    if (dots && candidates.length===printed) {
+      const name=key(raw);
+      if (!name || titles.has(name)) return null;
+      candidates.push(name); titles.set(name,true);
+      printed++;
+      printedEnd=offset+raw.length;
       continue;
     }
-    if (entries && (header || printed>=2)) {
-      const end=last.heading && !last.dots ? last.offset : offset;
+    if (printed>=2) {
+      const end=printedEnd+(text.slice(printedEnd,printedEnd+2)==='\r\n'?2:1);
       return {start,end,titles};
     }
-    // An ordinary preface may precede the contents.
-    if (header) return {start,end:offset,titles};
-    start=-1; last=null; entries=printed=0; titles.clear();
+    if (!header) return null;
+
+    const name=title.length<=100 ? key(raw) : '';
+    if (name && titles.has(name)) {
+      if (candidates.length<2 || name!==candidates[0]) return null;
+      // Checking the first title alone can mistake a repeated line in a
+      // preface for a chapter. Require every listed title in order.
+      let next=1;
+      for (const bodyRow of rows) {
+        if (next===candidates.length) break;
+        if (bodyRow[0].length<=120 && key(bodyRow[0])===candidates[next]) next++;
+      }
+      return next===candidates.length ? {start,end:offset,titles} : null;
+    }
+    if (!name || !(dots || headingLabel(raw) ||
+      (title.length<=55 && !/[。！？!?；;，,]/.test(title)))) return null;
+    candidates.push(name); titles.set(name,true);
   }
-  if ((header && !entries) || printed>=2 || (header && entries && [...titles.keys()].every(name=>chapter.test(name)))) {
-    return {start,end:text.length,titles};
-  }
+  // Without any following text, leave the import as-is.
   return null;
 }
 
@@ -81,15 +91,7 @@ export function cleanSection(text, markers) {
 // Existing imports only have cached text and the old chapter offsets.
 export function upgradePages(pages, toc) {
   const joined=pages.join('');
-  let range=frontContents(joined);
-  if (!range) {
-    const index=toc.findIndex(chapter=>indexTitle.test(label(chapter.title)));
-    if (index>=0 && index<8 && toc[index+1]) {
-      const start=pages.slice(0,toc[index].page).join('').length;
-      const end=start+pages.slice(toc[index].page,toc[index+1].page).join('').length;
-      range={start,end};
-    }
-  }
+  const range=frontContents(joined);
   if (!range || range.end<=range.start || !joined.slice(range.end).trim()) return null;
   const kept=[], pageMap=[], newToc=[];
   let offset=0;
