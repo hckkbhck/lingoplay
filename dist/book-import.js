@@ -1,3 +1,4 @@
+import {contentsReview} from './contents-review.js';
 import {openArchive} from './book-archive.js';
 import {appendSection, headingLabel, lineHeadings, newBook, plainBook} from './book-pages.js';
 
@@ -206,7 +207,7 @@ async function wordBook(archive, title) {
   return book;
 }
 
-export async function importBook(file) {
+export async function importBook(file, {reviewContents}={}) {
   const ext = file.name.split('.').pop().toLowerCase();
   if (!acceptedFiles.split(',').includes('.'+ext)) throw new Error('请选择 TXT、EPUB、Markdown、HTML 或 DOCX 文件。');
   if (!file.size) throw new Error('文件是空的，请选择含有正文的文件。');
@@ -224,7 +225,12 @@ export async function importBook(file) {
       const {text, headings} = extractBody(htmlBody(source));
       book = newBook(title, 'HTML');
       appendSection(book,text,headings.length ? headings : lineHeadings(text));
-    } else book = plainBook(title, source, ext === 'txt' ? 'TXT' : 'Markdown');
+    } else {
+      const review=reviewContents && contentsReview(source);
+      const selection=review ? await reviewContents(review) : null;
+      const text=selection ? source.slice(0,selection.start)+source.slice(selection.end) : source;
+      book=plainBook(title,text,ext==='txt'?'TXT':'Markdown',Boolean(review));
+    }
   }
   if (!book.pages.length) throw new Error('没有可阅读的文字，请选择含有文字正文的文件。');
   return book;

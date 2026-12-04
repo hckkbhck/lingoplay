@@ -1,6 +1,7 @@
 import {vocabularyRanges,getRange,getEntry} from './providers.js';
 import {tokenize} from './engine.js';
 import {createTabStore} from './store.js';
+import {chooseContents} from './contents-review.js';
 import {acceptedFiles, importBook} from './book-import.js';
 import {plainBook, pageWindow} from './book-pages.js';
 import {listFiles, saveFile, readFilePage, updateFile, removeFile, upgradeFile} from './file-shelf.js';
@@ -80,7 +81,7 @@ function home(){const book=current();const lead=el('section','mobile-lead');lead
     try {
       await shelfReady;
       if (allBooks().length>=30) throw new Error('书库最多保存 30 篇，请先移除不需要的故事。');
-      const {pages,...data}=await importBook(item);
+      const {pages,...data}=await importBook(item,{reviewContents:chooseContents});
       const book={...data,id:newId(),addedAt:Date.now(),pageCount:pages.length,page:0,completed:false};
       try { await saveFile(book,pages); }
       catch { sessionPages.set(book.id,pages); }

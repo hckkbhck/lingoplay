@@ -90,3 +90,23 @@ test('printed contents stop before the first unnumbered line, including short pr
   const noBody=printed.trimEnd();
   assert.equal(plainBook('无正文证据',noBody).pages.join(''),noBody);
 });
+
+test('manual review is optional, previews whole lines, and preserves CRLF outside selection',async()=>{
+  const text='序言\r\n目录\r\n归家\r\n柳树\r\n我推开门。\r\n第一章 开始\r\n正文。';
+  const file=new File([text],'测试.txt');
+  let seen=0;
+  const kept=await importBook(file,{reviewContents:review=>{seen++;return null}});
+  assert.equal(seen,1);
+  assert.equal(kept.pages.join(''),text);
+  const skipped=await importBook(file,{reviewContents:review=>{
+    assert.ok(!review.preview.includes('\r'));
+    assert.equal(review.select(0,review.preview.length),null);
+    const range=review.select(review.preview.indexOf('目录')+1,review.preview.indexOf('柳树')+1);
+    assert.equal(range.selected,'目录\r\n归家\r\n柳树\r\n');
+    return range;
+  }});
+  assert.equal(skipped.pages.join(''),'序言\r\n我推开门。\r\n第一章 开始\r\n正文。');
+  const indexed=new File(['目录\n第一章 开始 …… 1\n第二章 结束 …… 3\n正文。'],'目录.txt');
+  const automatic=await importBook(indexed,{reviewContents:()=>assert.fail('clear index needs no prompt')});
+  assert.equal(automatic.pages.join(''),'正文。');
+});

@@ -114,3 +114,4 @@ export function upgradePages(pages, toc) {
   return {pages:kept,toc:newToc,pageMap};
 }
 
+export function hasContentsLabel(line) { return indexTitle.test(label(line)); }

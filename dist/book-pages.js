@@ -30,8 +30,8 @@ export function newBook(title, format) {
 }
 
 // A chapter begins on a fresh logical page. Page numbers survive screen resizing.
-export function appendSection(book, text, markers = [], fallback = '正文') {
-  ({text, markers} = cleanSection(text,markers));
+export function appendSection(book, text, markers = [], fallback = '正文', preserveContents = false) {
+  if (!preserveContents) ({text, markers} = cleanSection(text,markers));
   if (!text.trim()) return;
   const starts = [];
   for (const mark of markers) {
@@ -57,9 +57,9 @@ export function appendSection(book, text, markers = [], fallback = '正文') {
   book.charCount += text.length;
 }
 
-export function plainBook(title, text, format = 'TXT') {
+export function plainBook(title, text, format = 'TXT', preserveContents = false) {
   const book = newBook(title, format);
-  appendSection(book, text, lineHeadings(text), '正文');
+  appendSection(book, text, lineHeadings(text), '正文',preserveContents);
   return book;
 }
 
