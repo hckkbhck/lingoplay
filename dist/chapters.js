@@ -19,13 +19,12 @@ export function headingLabel(line) {
   return '';
 }
 
-// Remove a contents block only when its rows have printed page numbers
-// or the same sequence of titles occurs again in the body.
-export function frontContents(text) {
+// Inspect a possible contents block without changing the source text.
+export function inspectFrontContents(text) {
   const rows=text.matchAll(/[^\r\n]+/g);
   const candidates=[];
   const titles=new Map();
-  let start=-1, header=false, scanned=0, printed=0, printedEnd=-1;
+  let start=-1, header=false, scanned=0, printed=0, printedEnd=-1, printedChapters=true;
   for (const match of rows) {
     const raw=match[0], title=label(raw), offset=match.index;
     if (!title) continue;
@@ -44,12 +43,14 @@ export function frontContents(text) {
       if (!name || titles.has(name)) return null;
       candidates.push(name); titles.set(name,true);
       printed++;
+      printedChapters &&= chapter.test(label(raw.replace(leader,'')));
       printedEnd=offset+raw.length;
       continue;
     }
     if (printed>=2) {
       const end=printedEnd+(text.slice(printedEnd,printedEnd+2)==='\r\n'?2:1);
-      return {start,end,titles};
+      // Dotted leaders alone can be prose (e.g. address or clue lines).
+      return !header && !printedChapters ? {start,end,titles,uncertain:true} : {start,end,titles};
     }
     if (!header) return null;
 
@@ -71,6 +72,11 @@ export function frontContents(text) {
   }
   // Without any following text, leave the import as-is.
   return null;
+}
+
+export function frontContents(text) {
+  const candidate=inspectFrontContents(text);
+  return candidate?.uncertain ? null : candidate;
 }
 
 export function cleanSection(text, markers) {

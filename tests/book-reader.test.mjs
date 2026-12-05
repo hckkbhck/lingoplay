@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {plainBook, pageWindow} from '../dist/book-pages.js';
 import {importBook} from '../dist/book-import.js';
+import {upgradePages} from '../dist/chapters.js';
 
 test('pagination retains the complete original and starts chapters on exact pages',()=>{
   const intro='  \r\n序章\r\n'+'朋友走过森林。'.repeat(550)+'\r\n';
@@ -109,4 +110,45 @@ test('manual review is optional, previews whole lines, and preserves CRLF outsid
   const indexed=new File(['目录\n第一章 开始 …… 1\n第二章 结束 …… 3\n正文。'],'目录.txt');
   const automatic=await importBook(indexed,{reviewContents:()=>assert.fail('clear index needs no prompt')});
   assert.equal(automatic.pages.join(''),'正文。');
+});
+
+test('headerless dotted prose opens optional review and is retained unless confirmed',async()=>{
+  const head='序章\r\n';
+  const clues='门牌号……17\r\n信箱号……28\r\n';
+  const body='她看着纸条，不知道是谁塞进了门缝。\r\n';
+  const text=head+clues+body;
+  const bytes=Buffer.concat([Buffer.from([0xff,0xfe]),Buffer.from(text,'utf16le')]);
+  for (const ext of ['txt','md']) {
+    const file=new File([bytes],`线索.${ext}`);
+    let seen=0;
+    const kept=await importBook(file,{reviewContents:review=>{
+      seen++;
+      assert.match(review.preview,/信箱号……28/);
+      return null;
+    }});
+    assert.equal(seen,1);
+    assert.equal(kept.pages.join(''),text);
+    const confirmed=await importBook(file,{reviewContents:review=>{
+      const selected=review.select(review.preview.indexOf('门牌号')+1,review.preview.indexOf('……28')+3);
+      assert.equal(selected.selected,clues);
+      return selected;
+    }});
+    assert.equal(confirmed.pages.join(''),head+body);
+  }
+  const oldPages=[text,'第2章 续读\n书签所在的正文。'];
+  assert.equal(upgradePages(oldPages,[{title:'序章',page:0},{title:'第2章 续读',page:1}]),null);
+});
+
+test('an unlabelled mixed printed-looking run is not a confirmed index',()=>{
+  const text='第1章 起点……1\n信箱号……28\n她捡起纸条。';
+  assert.equal(plainBook('混合内容',text).pages.join(''),text);
+});
+
+test('clear printed contents still skip without manual review',async()=>{
+  for (const index of ['第1章 起点……1\n第2章 归来……2\n','目录\n起点……1\n归来……2\n']) {
+    const body='第1章 起点\n她捡起纸条。\n第2章 归来\n她回了家。';
+    const file=new File([index+body],'目录.txt');
+    const book=await importBook(file,{reviewContents:()=>assert.fail('clear printed index should not prompt')});
+    assert.equal(book.pages.join(''),body);
+  }
 });

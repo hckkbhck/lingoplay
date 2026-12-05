@@ -1,7 +1,8 @@
-import {frontContents, hasContentsLabel} from './chapters.js';
+import {inspectFrontContents, hasContentsLabel} from './chapters.js';
 
 export function contentsReview(text) {
-  if (frontContents(text)) return null;
+  const candidate=inspectFrontContents(text);
+  if (candidate && !candidate.uncertain) return null;
   const rows=[];
   let preview='';
   for (const match of text.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
@@ -11,7 +12,9 @@ export function contentsReview(text) {
     rows.push({from:preview.length,to:preview.length+visible.length,start:match.index,end:match.index+raw.length});
     preview+=visible;
   }
-  if (!preview.split('\n').filter(line=>line.trim()).slice(0,30).some(hasContentsLabel)) return null;
+  const explicit=preview.split('\n').filter(line=>line.trim()).slice(0,30).some(hasContentsLabel);
+  const weakPrinted=candidate?.uncertain && candidate.end<=(rows.at(-1)?.end ?? 0);
+  if (!explicit && !weakPrinted) return null;
   return {
     preview,
     partial:rows.at(-1).end<text.length,
