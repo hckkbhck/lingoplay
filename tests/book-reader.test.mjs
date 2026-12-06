@@ -152,3 +152,41 @@ test('clear printed contents still skip without manual review',async()=>{
     assert.equal(book.pages.join(''),body);
   }
 });
+
+test('a genuine headed printed index does not absorb an adjacent printed-looking prose line',async()=>{
+  const head='序章\r\n';
+  const index='目录\r\n第一章 来信……1\r\n第二章 夜路……12\r\n';
+  const body='钟楼停摆前的门牌号……17\r\n她拾起纸条。\r\n第一章 来信\r\n来了信。\r\n第二章 夜路\r\n她回了家。';
+  const text=head+index+body;
+  for (const ext of ['txt','md']) {
+    const file=new File([text],'混合目录.'+ext);
+    let asked=0;
+    const kept=await importBook(file,{reviewContents:()=>{asked++;return null;}});
+    assert.equal(asked,1);
+    assert.equal(kept.pages.join(''),text);
+    const skipped=await importBook(file,{reviewContents:review=>{
+      const range=review.select(review.preview.indexOf('目录')+1,review.preview.indexOf('……12')+3);
+      assert.equal(range.selected,index);
+      return range;
+    }});
+    assert.equal(skipped.pages.join(''),head+body);
+  }
+  assert.equal(upgradePages([text,'第三章 续读\n这里是书签。'],[{title:'序章',page:0},{title:'第三章 续读',page:1}]),null);
+});
+
+test('an explicit contents label is not enough to skip uncorroborated custom dotted titles',async()=>{
+  const text='序章\n目录\n门牌号……17\n信箱号……28\n她拾到纸条。\n第一章 来信\n她坐了下来。';
+  const kept=await importBook(new File([text],'调查笔记.txt'),{reviewContents:review=>{
+    assert.ok(review.preview.includes('门牌号……17'));
+    return null;
+  }});
+  assert.equal(kept.pages.join(''),text);
+  assert.equal(upgradePages([text],[]),null);
+});
+
+test('a printed index with custom titles corroborated by headings is still automatic',async()=>{
+  const index='目录\n雨夜……1\n信箱……2\n';
+  const body='# 雨夜\n正文在这里。\n# 信箱\n她拾起纸条。';
+  const book=await importBook(new File([index+body],'已确认.md'),{reviewContents:()=>assert.fail('corroborated index should not prompt')});
+  assert.equal(book.pages.join(''),body);
+});

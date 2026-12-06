@@ -49,8 +49,22 @@ export function inspectFrontContents(text) {
     }
     if (printed>=2) {
       const end=printedEnd+(text.slice(printedEnd,printedEnd+2)==='\r\n'?2:1);
-      // Dotted leaders alone can be prose (e.g. address or clue lines).
-      return !header && !printedChapters ? {start,end,titles,uncertain:true} : {start,end,titles};
+      // Dotted leaders alone can be prose, even after a contents label.
+      // A custom title is corroborated by a corresponding body heading.
+      if (!printedChapters) {
+        if (!header) return {start,end,titles,uncertain:true};
+        let next=0;
+        for (const body of text.slice(end).matchAll(/[^\r\n]+/g)) {
+          const heading=headingLabel(body[0]);
+          if (!heading || leader.test(body[0])) continue;
+          const bodyKey=key(heading);
+          const withoutOrdinal=key(heading.replace(chapter,''));
+          if (bodyKey===candidates[next] || withoutOrdinal===candidates[next]) next++;
+          if (next===candidates.length) break;
+        }
+        if (next!==candidates.length) return {start,end,titles,uncertain:true};
+      }
+      return {start,end,titles};
     }
     if (!header) return null;
 
