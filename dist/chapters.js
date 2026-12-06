@@ -49,21 +49,19 @@ export function inspectFrontContents(text) {
     }
     if (printed>=2) {
       const end=printedEnd+(text.slice(printedEnd,printedEnd+2)==='\r\n'?2:1);
-      // Dotted leaders alone can be prose, even after a contents label.
-      // A custom title is corroborated by a corresponding body heading.
-      if (!printedChapters) {
-        if (!header) return {start,end,titles,uncertain:true};
-        let next=0;
-        for (const body of text.slice(end).matchAll(/[^\r\n]+/g)) {
-          const heading=headingLabel(body[0]);
-          if (!heading || leader.test(body[0])) continue;
-          const bodyKey=key(heading);
-          const withoutOrdinal=key(heading.replace(chapter,''));
-          if (bodyKey===candidates[next] || withoutOrdinal===candidates[next]) next++;
-          if (next===candidates.length) break;
-        }
-        if (next!==candidates.length) return {start,end,titles,uncertain:true};
+      // Chapter-like prefixes and page numbers can also appear in prose.
+      // Verify the whole run against later headings before dropping any text.
+      if (!header && !printedChapters) return {start,end,titles,uncertain:true};
+      let next=0;
+      for (const body of text.slice(end).matchAll(/[^\r\n]+/g)) {
+        const heading=headingLabel(body[0]);
+        if (!heading || leader.test(body[0])) continue;
+        const bodyKey=key(heading);
+        const withoutOrdinal=key(heading.replace(chapter,''));
+        if (bodyKey===candidates[next] || withoutOrdinal===candidates[next]) next++;
+        if (next===candidates.length) break;
       }
+      if (next!==candidates.length) return {start,end,titles,uncertain:true};
       return {start,end,titles};
     }
     if (!header) return null;

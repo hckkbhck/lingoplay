@@ -107,9 +107,12 @@ test('manual review is optional, previews whole lines, and preserves CRLF outsid
     return range;
   }});
   assert.equal(skipped.pages.join(''),'序言\r\n我推开门。\r\n第一章 开始\r\n正文。');
-  const indexed=new File(['目录\n第一章 开始 …… 1\n第二章 结束 …… 3\n正文。'],'目录.txt');
-  const automatic=await importBook(indexed,{reviewContents:()=>assert.fail('clear index needs no prompt')});
-  assert.equal(automatic.pages.join(''),'正文。');
+  const indexedText='目录\n第一章 开始 …… 1\n第二章 结束 …… 3\n正文。';
+  const flagged=await importBook(new File([indexedText],'目录.txt'),{reviewContents:review=>{
+    assert.match(review.preview,/第二章 结束/);
+    return null;
+  }});
+  assert.equal(flagged.pages.join(''),indexedText);
 });
 
 test('headerless dotted prose opens optional review and is retained unless confirmed',async()=>{
@@ -189,4 +192,31 @@ test('a printed index with custom titles corroborated by headings is still autom
   const body='# 雨夜\n正文在这里。\n# 信箱\n她拾起纸条。';
   const book=await importBook(new File([index+body],'已确认.md'),{reviewContents:()=>assert.fail('corroborated index should not prompt')});
   assert.equal(book.pages.join(''),body);
+});
+
+test('printed-looking preface headings survive after genuine chapter entries',async()=>{
+  const entries='第一章 银灯……7\r\n第二章 北桥……12\r\n';
+  const preface='前言：钥匙牌上的号码……17\r\n我把那串钥匙放回原处。\r\n';
+  const chapters='第一章 银灯\r\n掌柜把钥匙收回袖中。\r\n第二章 北桥\r\n钟声在河岸响起。';
+  for (const header of ['目录\r\n','']) {
+    const index=header+entries;
+    const text=index+preface+chapters;
+    assert.equal(plainBook('粘贴',text).pages.join(''),text);
+    for (const ext of ['txt','md']) {
+      const file=new File([text],'序章.'+ext);
+      let asked=0;
+      const kept=await importBook(file,{reviewContents:()=>{asked++;return null;}});
+      assert.equal(asked,1);
+      assert.equal(kept.pages.join(''),text);
+      const skipped=await importBook(file,{reviewContents:review=>{
+        const selection=review.select(1,review.preview.indexOf('……12')+3);
+        assert.equal(selection.selected,index);
+        return selection;
+      }});
+      assert.equal(skipped.pages.join(''),preface+chapters);
+    }
+    assert.equal(upgradePages([text,'第三章 续读\n这里是书签。'],[{title:'第三章 续读',page:1}]),null);
+    const positive=await importBook(new File([index+chapters],'对照.txt'),{reviewContents:()=>assert.fail('confirmed contents should skip automatically')});
+    assert.equal(positive.pages.join(''),chapters);
+  }
 });
