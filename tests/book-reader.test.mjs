@@ -48,8 +48,6 @@ test('front contents are removed while the real preface, body and chapter bounda
   const b=plainBook('长篇',raw);
   assert.equal(b.pages.join(''),body);
   assert.deepEqual(b.toc.map(x=>x.title),['序章','第一章 入城','第二章 归航']);
-  const names=plainBook('诗集','目录\n雨夜\n晴天\n雨夜\n他轻声说。\n晴天\n清晨。');
-  assert.deepEqual(names.toc.map(x=>x.title),['雨夜','晴天']);
   assert.equal(plainBook('独立标题','目录\n').pages.join(''),'目录\n');
   const prose='序言\n我在目录里读到了这个名字。\n第一章 入城\n这是第一段正文。';
   assert.equal(plainBook('故事',prose).pages.join(''),prose);
@@ -285,4 +283,38 @@ test('Markdown indentation protects literal examples, including legacy caches, w
     });
     assert.equal(txt.pages.join(''),newline+liveBody);
   }
+});
+
+test('unnumbered directory text needs actual headings rather than repeated prose',async()=>{
+  const prefix='目录\r\n带上旧纸\r\n记得回家\r\n\r\n';
+  const prose='带上旧纸\r\n有人从门外催我。\r\n记得回家\r\n母亲又嘱咐了一遍。\r\n';
+  for (const ext of ['txt','md']) {
+    const firstHeading=prose.replace('带上旧纸','# 带上旧纸');
+    for(const body of [prose,firstHeading]) {
+      const text=prefix+body, file=new File([text],'开头.'+ext);
+      let asked=0;
+      const keep=await importBook(file,{reviewContents:()=>{asked++;return null;}});
+      assert.equal(keep.pages.join(''),text);
+      assert.equal(asked,1);
+      assert.equal((await importBook(file)).pages.join(''),text);
+      assert.equal(upgradePages([prefix,body],[{title:'正文',page:1}],keep.format),null);
+      const selected=await importBook(file,{reviewContents:review=>{
+        const range=review.select(1,review.preview.indexOf('记得回家')+2);
+        assert.equal(range.selected,prefix.slice(0,-2));
+        return range;
+      }});
+      assert.equal(selected.pages.join(''),'\r\n'+body);
+    }
+    const proven=firstHeading.replace('记得回家','# 记得回家');
+    const book=await importBook(new File([prefix+proven],'诗集.'+ext),{
+      reviewContents:()=>assert.fail('Real ordered headings should still allow skipping')
+    });
+    assert.equal(book.pages.join(''),proven);
+    assert.deepEqual(book.toc.map(ch=>ch.title),['带上旧纸','记得回家']);
+  }
+  const verse='目录\n雨夜\n晴天\n雨夜\n他轻声说。\n晴天\n清晨。';
+  let asked=0;
+  const book=await importBook(new File([verse],'诗集.txt'),{reviewContents:()=>{asked++;return null;}});
+  assert.equal(asked,1);
+  assert.equal(book.pages.join(''),verse);
 });

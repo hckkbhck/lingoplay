@@ -96,13 +96,14 @@ export function inspectFrontContents(text, format) {
 
     const name=title.length<=100 ? key(raw) : '';
     if (name && titles.has(name)) {
-      if (candidates.length<2 || name!==candidates[0]) return null;
-      // Checking the first title alone can mistake a repeated line in a
-      // preface for a chapter. Require every listed title in order.
+      // Repeated plain lines aren't proof of a directory. Require ordered
+      // headings, or keep the text and let the reader choose a range.
+      if (candidates.length<2 || name!==candidates[0] || leader.test(raw) || !headingLabel(raw)) return null;
       let next=1;
       for (const bodyRow of rows) {
         if (next===candidates.length) break;
-        if (!bodyRow.literal && bodyRow.raw.length<=120 && key(bodyRow.raw)===candidates[next]) next++;
+        if (!bodyRow.literal && !leader.test(bodyRow.raw) && headingLabel(bodyRow.raw) &&
+          key(bodyRow.raw)===candidates[next]) next++;
       }
       return next===candidates.length ? {start,end:offset,titles} : null;
     }
