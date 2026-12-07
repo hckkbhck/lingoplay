@@ -220,3 +220,34 @@ test('printed-looking preface headings survive after genuine chapter entries',as
     assert.equal(positive.pages.join(''),chapters);
   }
 });
+
+test('fenced examples are neither contents nor evidence for removal across text-reading paths',async()=>{
+  const index='目录\n第一章 山路……3\n第二章 河岸……9\n';
+  const body='第一章 山路\n样例第一段。\n第二章 河岸\n样例第二段。\n';
+  const lead='# 导入说明\n下面是一段示例。\n';
+  const rest='以上内容仅用于演示。\n';
+  const backticks='`'.repeat(3), longer='`'.repeat(4);
+  const fence=(code,delimiter='~~~')=>delimiter+'text\n'+code+delimiter+'\n';
+  const cases=[
+    {text:lead+fence(index+body,backticks)+rest,asks:0},
+    {text:(lead+fence(index+body)+rest).replaceAll('\n','\r\n'),asks:0},
+    {text:lead+backticks+'text\n'+index+body,asks:0},
+    {text:lead+fence(backticks+'\n    '+longer+'\n'+index+body,longer)+rest,asks:0},
+    {text:index+'序言\n先看看本书的排版示例。\n'+fence(body)+rest,asks:1},
+    {text:'目录\n第一章 山路……3\n'+fence(body)+'第二章 河岸……9\n'+body,asks:1},
+    {text:index+fence(body)+body+rest,expected:fence(body)+body+rest,asks:0},
+  ];
+  for (const {text,asks,expected=text} of cases) {
+    for (const ext of ['txt','md']) {
+      let asked=0;
+      const book=await importBook(new File([text],'围栏样例.'+ext),{reviewContents:()=>{asked++;return null;}});
+      assert.equal(book.pages.join(''),expected);
+      assert.equal(asked,asks);
+    }
+    assert.equal(plainBook('粘贴示例',text).pages.join(''),expected);
+    const split=text.indexOf('第一章 山路');
+    const updated=upgradePages([text.slice(0,split),text.slice(split)],[{title:'正文',page:0}]);
+    if (expected===text) assert.equal(updated,null);
+    else assert.equal(updated.pages.join(''),expected);
+  }
+});

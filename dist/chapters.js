@@ -19,18 +19,36 @@ export function headingLabel(line) {
   return '';
 }
 
+// Keep original offsets while separating top-level Markdown examples from prose.
+function* contentsRows(text) {
+  let fence='';
+  for (const match of text.matchAll(/[^\r\n]+/g)) {
+    const raw=match[0];
+    const token=raw.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    let literal=!!fence;
+    if (fence) {
+      if (token && token[1][0]===fence[0] && token[1].length>=fence.length && /^[ \t]*$/.test(token[2])) fence='';
+    } else if (token && (token[1][0]==='~' || !token[2].includes('`'))) {
+      fence=token[1];
+      literal=true;
+    }
+    yield {raw,offset:match.index,literal};
+  }
+}
+
 // Inspect a possible contents block without changing the source text.
 export function inspectFrontContents(text) {
-  const rows=text.matchAll(/[^\r\n]+/g);
+  const rows=contentsRows(text);
   const candidates=[];
   const titles=new Map();
   let start=-1, header=false, scanned=0, printed=0, printedEnd=-1, printedChapters=true;
-  for (const match of rows) {
-    const raw=match[0], title=label(raw), offset=match.index;
+  for (const row of rows) {
+    const {raw,offset,literal}=row, title=label(raw);
     if (!title) continue;
-    const dots=title.length<=120 && leader.test(raw);
+    const dots=!literal && title.length<=120 && leader.test(raw);
     if (start<0) {
       if (++scanned>30) return null;
+      if (literal) continue;
       if (indexTitle.test(title)) {start=offset; header=true; continue;}
       if (!dots) continue;
       start=offset;
@@ -53,18 +71,26 @@ export function inspectFrontContents(text) {
       // Verify the whole run against later headings before dropping any text.
       if (!header && !printedChapters) return {start,end,titles,uncertain:true};
       let next=0;
-      for (const body of text.slice(end).matchAll(/[^\r\n]+/g)) {
-        const heading=headingLabel(body[0]);
-        if (!heading || leader.test(body[0])) continue;
+      // Start with the row that ended the printed run. Reuse the iterator so
+      // any fence already open stays open until its matching delimiter.
+      const verify=({raw,literal})=>{
+        if (literal || leader.test(raw)) return;
+        const heading=headingLabel(raw);
+        if (!heading) return;
         const bodyKey=key(heading);
         const withoutOrdinal=key(heading.replace(chapter,''));
         if (bodyKey===candidates[next] || withoutOrdinal===candidates[next]) next++;
-        if (next===candidates.length) break;
+      };
+      verify(row);
+      while (next<candidates.length) {
+        const body=rows.next();
+        if (body.done) break;
+        verify(body.value);
       }
       if (next!==candidates.length) return {start,end,titles,uncertain:true};
       return {start,end,titles};
     }
-    if (!header) return null;
+    if (literal || !header) return null;
 
     const name=title.length<=100 ? key(raw) : '';
     if (name && titles.has(name)) {
@@ -74,7 +100,7 @@ export function inspectFrontContents(text) {
       let next=1;
       for (const bodyRow of rows) {
         if (next===candidates.length) break;
-        if (bodyRow[0].length<=120 && key(bodyRow[0])===candidates[next]) next++;
+        if (!bodyRow.literal && bodyRow.raw.length<=120 && key(bodyRow.raw)===candidates[next]) next++;
       }
       return next===candidates.length ? {start,end:offset,titles} : null;
     }
@@ -132,4 +158,13 @@ export function upgradePages(pages, toc) {
   return {pages:kept,toc:newToc,pageMap};
 }
 
-export function hasContentsLabel(line) { return indexTitle.test(label(line)); }
+export function hasFrontContentsLabel(text) {
+  let scanned=0;
+  for (const {raw,literal} of contentsRows(text)) {
+    const title=label(raw);
+    if (!title) continue;
+    if (++scanned>30) break;
+    if (!literal && indexTitle.test(title)) return true;
+  }
+  return false;
+}
