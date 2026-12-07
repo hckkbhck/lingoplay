@@ -20,12 +20,14 @@ export function headingLabel(line) {
 }
 
 // Keep original offsets while separating top-level Markdown examples from prose.
-function* contentsRows(text) {
+function* contentsRows(text, format) {
   let fence='';
   for (const match of text.matchAll(/[^\r\n]+/g)) {
     const raw=match[0];
     const token=raw.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    let literal=!!fence;
+    // In Markdown, four columns of indentation can introduce code.
+    // Never use these ambiguous lines as evidence for automatic removal.
+    let literal=!!fence || (format==='Markdown' && /^(?: {4}| {0,3}\t)/.test(raw));
     if (fence) {
       if (token && token[1][0]===fence[0] && token[1].length>=fence.length && /^[ \t]*$/.test(token[2])) fence='';
     } else if (token && (token[1][0]==='~' || !token[2].includes('`'))) {
@@ -37,8 +39,8 @@ function* contentsRows(text) {
 }
 
 // Inspect a possible contents block without changing the source text.
-export function inspectFrontContents(text) {
-  const rows=contentsRows(text);
+export function inspectFrontContents(text, format) {
+  const rows=contentsRows(text,format);
   const candidates=[];
   const titles=new Map();
   let start=-1, header=false, scanned=0, printed=0, printedEnd=-1, printedChapters=true;
@@ -112,13 +114,13 @@ export function inspectFrontContents(text) {
   return null;
 }
 
-export function frontContents(text) {
-  const candidate=inspectFrontContents(text);
+export function frontContents(text, format) {
+  const candidate=inspectFrontContents(text,format);
   return candidate?.uncertain ? null : candidate;
 }
 
-export function cleanSection(text, markers) {
-  const range=frontContents(text);
+export function cleanSection(text, markers, format) {
+  const range=frontContents(text,format);
   if (!range || range.end<=range.start) return {text,markers};
   const {start,end,titles}=range;
   const clean=text.slice(0,start)+text.slice(end);
@@ -133,9 +135,9 @@ export function cleanSection(text, markers) {
 }
 
 // Existing imports only have cached text and the old chapter offsets.
-export function upgradePages(pages, toc) {
+export function upgradePages(pages, toc, format) {
   const joined=pages.join('');
-  const range=frontContents(joined);
+  const range=frontContents(joined,format);
   if (!range || range.end<=range.start || !joined.slice(range.end).trim()) return null;
   const kept=[], pageMap=[], newToc=[];
   let offset=0;
@@ -158,9 +160,9 @@ export function upgradePages(pages, toc) {
   return {pages:kept,toc:newToc,pageMap};
 }
 
-export function hasFrontContentsLabel(text) {
+export function hasFrontContentsLabel(text, format) {
   let scanned=0;
-  for (const {raw,literal} of contentsRows(text)) {
+  for (const {raw,literal} of contentsRows(text,format)) {
     const title=label(raw);
     if (!title) continue;
     if (++scanned>30) break;

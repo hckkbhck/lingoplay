@@ -79,7 +79,7 @@ export function upgradeFile(id) {
       if (!meta || meta.readerLayout===2) { done(meta); return; }
       const keys=IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]);
       pages.getAll(keys).onsuccess=event=>{
-        const result=upgradePages(event.target.result,meta.toc);
+        const result=upgradePages(event.target.result,meta.toc,meta.format);
         if (result) {
           pages.delete(keys);
           result.pages.forEach((text,i)=>pages.put(text,[id,i]));

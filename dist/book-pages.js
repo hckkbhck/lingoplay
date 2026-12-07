@@ -31,7 +31,7 @@ export function newBook(title, format) {
 
 // A chapter begins on a fresh logical page. Page numbers survive screen resizing.
 export function appendSection(book, text, markers = [], fallback = '正文', preserveContents = false) {
-  if (!preserveContents) ({text, markers} = cleanSection(text,markers));
+  if (!preserveContents) ({text, markers} = cleanSection(text,markers,book.format));
   if (!text.trim()) return;
   const starts = [];
   for (const mark of markers) {

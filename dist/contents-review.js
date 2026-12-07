@@ -1,7 +1,7 @@
 import {inspectFrontContents, hasFrontContentsLabel} from './chapters.js';
 
-export function contentsReview(text) {
-  const candidate=inspectFrontContents(text);
+export function contentsReview(text, format) {
+  const candidate=inspectFrontContents(text,format);
   if (candidate && !candidate.uncertain) return null;
   const rows=[];
   let preview='';
@@ -12,7 +12,7 @@ export function contentsReview(text) {
     rows.push({from:preview.length,to:preview.length+visible.length,start:match.index,end:match.index+raw.length});
     preview+=visible;
   }
-  const explicit=hasFrontContentsLabel(text.slice(0,rows.at(-1)?.end ?? 0));
+  const explicit=hasFrontContentsLabel(text.slice(0,rows.at(-1)?.end ?? 0),format);
   const weakPrinted=candidate?.uncertain && candidate.end<=(rows.at(-1)?.end ?? 0);
   if (!explicit && !weakPrinted) return null;
   return {

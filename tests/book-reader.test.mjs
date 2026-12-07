@@ -251,3 +251,38 @@ test('fenced examples are neither contents nor evidence for removal across text-
     else assert.equal(updated.pages.join(''),expected);
   }
 });
+
+test('Markdown indentation protects literal examples, including legacy caches, without changing TXT',async()=>{
+  const indexLines=['目录','第一章 观潮……10','第二章 石桥……20'];
+  const body='# 第一章 观潮\n海浪越过了堤坝。\n# 第二章 石桥\n河水涨起来了。\n';
+  for (const {prefix,ext,newline} of [
+    {prefix:'    ',ext:'md',newline:'\n'},
+    {prefix:'\t',ext:'markdown',newline:'\n'},
+    {prefix:'  \t',ext:'md',newline:'\r\n'},
+  ]) {
+    const index=indexLines.map(line=>prefix+line+newline).join('');
+    const plainIndex=indexLines.join(newline)+newline;
+    const liveBody=body.replaceAll('\n',newline);
+    const codeHeadings=liveBody.trimEnd().split(newline).map(line=>prefix+line).join(newline)+newline;
+    for (const [text,asks,expected=text] of [
+      [index+newline+liveBody,0],
+      [plainIndex+newline+codeHeadings,1],
+      [plainIndex+newline+codeHeadings+newline+liveBody,0,newline+codeHeadings+newline+liveBody],
+    ]) {
+      let asked=0;
+      const file=new File([text],'缩进示例.'+ext);
+      const book=await importBook(file,{reviewContents:()=>{asked++;return null;}});
+      assert.equal(asked,asks);
+      assert.equal(book.pages.join(''),expected);
+      assert.equal((await importBook(file)).pages.join(''),expected);
+      const pages=[text.slice(0,20),text.slice(20)];
+      const result=upgradePages(pages,[{title:'正文',page:0}],book.format);
+      if (expected===text) assert.equal(result,null);
+      else assert.equal(result.pages.join(''),expected);
+    }
+    const txt=await importBook(new File([index+newline+liveBody],'缩进目录.txt'),{
+      reviewContents:()=>assert.fail('A corroborated TXT directory should not require review')
+    });
+    assert.equal(txt.pages.join(''),newline+liveBody);
+  }
+});

@@ -226,10 +226,11 @@ export async function importBook(file, {reviewContents}={}) {
       book = newBook(title, 'HTML');
       appendSection(book,text,headings.length ? headings : lineHeadings(text));
     } else {
-      const review=reviewContents && contentsReview(source);
+      const format=ext==='txt'?'TXT':'Markdown';
+      const review=reviewContents && contentsReview(source,format);
       const selection=review ? await reviewContents(review) : null;
       const text=selection ? source.slice(0,selection.start)+source.slice(selection.end) : source;
-      book=plainBook(title,text,ext==='txt'?'TXT':'Markdown',Boolean(review));
+      book=plainBook(title,text,format,Boolean(review));
     }
   }
   if (!book.pages.length) throw new Error('没有可阅读的文字，请选择含有文字正文的文件。');
